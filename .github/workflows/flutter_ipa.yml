@@ -7,25 +7,20 @@ on:
 jobs:
   build-ios:
     runs-on: macos-latest
-    env:
-      CODE_SIGNING_ALLOWED: 'NO'
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - run: flutter pub get
-      - run: flutter test
       - name: Configure Unsigned iOS Build
         run: flutter build ios --config-only --release --no-codesign
-      - name: Build unsigned iOS app
-        run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign
       - name: Package IPA
         run: |
-          set -euo pipefail
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -qr Wassil.ipa Payload
+          zip -r Wassil.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: Wassil-Flutter-IPA

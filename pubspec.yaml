@@ -9,9 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_map: ^7.0.2
-  http: ^1.2.2
-  latlong2: ^0.9.1
   supabase_flutter: ^2.8.0
 
 dev_dependencies:
