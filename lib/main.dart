@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -28,6 +29,143 @@ class WassilPalette {
   static const lime = Color(0xFFD9E838);
   static const teal = Color(0xFF1DB5B0);
   static const background = Color(0xFFF4F5F0);
+}
+
+class GlassPanel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final BorderRadius borderRadius;
+  final Color tint;
+
+  const GlassPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.borderRadius = const BorderRadius.all(Radius.circular(22)),
+    this.tint = const Color(0xDFFFFFFF),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: borderRadius,
+            border: Border.all(color: Colors.white.withOpacity(0.62)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x180D1B28),
+                blurRadius: 22,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class WassilLogo extends StatelessWidget {
+  final double width;
+  final double height;
+  const WassilLogo({super.key, this.width = 250, this.height = 76});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size(width, height),
+        painter: WassilLogoPainter(),
+      );
+}
+
+class WassilLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final iconRect = Rect.fromLTWH(2, 4, size.height - 8, size.height - 8);
+    final iconRRect = RRect.fromRectAndRadius(iconRect, const Radius.circular(18));
+    canvas.drawRRect(iconRRect, Paint()..color = WassilPalette.lime);
+
+    final carPaint = Paint()
+      ..color = WassilPalette.navy
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final car = Path()
+      ..moveTo(iconRect.left + 12, iconRect.top + 34)
+      ..lineTo(iconRect.left + 15, iconRect.top + 27)
+      ..quadraticBezierTo(
+        iconRect.left + 16,
+        iconRect.top + 24,
+        iconRect.left + 20,
+        iconRect.top + 24,
+      )
+      ..lineTo(iconRect.left + 34, iconRect.top + 24)
+      ..lineTo(iconRect.left + 40, iconRect.top + 32)
+      ..lineTo(iconRect.left + 43, iconRect.top + 33)
+      ..lineTo(iconRect.left + 43, iconRect.top + 39)
+      ..lineTo(iconRect.left + 12, iconRect.top + 39)
+      ..close();
+    canvas.drawPath(car, carPaint);
+    canvas.drawLine(
+      Offset(iconRect.left + 21, iconRect.top + 25),
+      Offset(iconRect.left + 25, iconRect.top + 32),
+      carPaint,
+    );
+    canvas.drawLine(
+      Offset(iconRect.left + 27, iconRect.top + 32),
+      Offset(iconRect.left + 39, iconRect.top + 32),
+      carPaint,
+    );
+    canvas.drawCircle(
+      Offset(iconRect.left + 20, iconRect.top + 40),
+      3,
+      Paint()..color = WassilPalette.navy,
+    );
+    canvas.drawCircle(
+      Offset(iconRect.left + 36, iconRect.top + 40),
+      3,
+      Paint()..color = WassilPalette.navy,
+    );
+
+    final title = TextPainter(
+      text: const TextSpan(
+        text: 'وصِل | WASSIL',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 22,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.2,
+        ),
+      ),
+      textDirection: TextDirection.rtl,
+      maxLines: 1,
+    )..layout(maxWidth: size.width - size.height - 12);
+    title.paint(canvas, Offset(size.height + 8, 10));
+
+    final subtitle = TextPainter(
+      text: const TextSpan(
+        text: 'مشوارك أسهل.. مع وصِل',
+        style: TextStyle(
+          color: WassilPalette.lime,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.rtl,
+      maxLines: 1,
+    )..layout(maxWidth: size.width - size.height - 12);
+    subtitle.paint(canvas, Offset(size.height + 8, 42));
+  }
+
+  @override
+  bool shouldRepaint(covariant WassilLogoPainter oldDelegate) => false;
 }
 
 const LatLng _nasiriyahCenter = LatLng(31.0530, 46.2570);
@@ -84,32 +222,68 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
   }
 
   Future<void> _continue() async {
-    final name = _nameController.text.trim().isEmpty
-        ? 'زبون وصِل'
-        : _nameController.text.trim();
-    final phone = _phoneController.text.trim().isEmpty
-        ? '07800000000'
-        : _phoneController.text.trim();
+    var name = _nameController.text.trim();
+    final phone = _phoneController.text.trim();
+    if (name.isEmpty || phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل اسمك ورقم هاتفك للمتابعة.')),
+      );
+      return;
+    }
     setState(() => _loading = true);
     var userId = 'local-${DateTime.now().millisecondsSinceEpoch}';
 
     if (_supabaseReady) {
       try {
         final client = Supabase.instance.client;
-        final existing = await client
-            .from('users')
-            .select('id')
-            .eq('phone', phone)
-            .maybeSingle();
+        Map<String, dynamic>? existing;
+        try {
+          existing = await client
+              .from('users')
+              .select('id, name, phone')
+              .eq('phone', phone)
+              .maybeSingle();
+        } catch (_) {
+          existing = await client
+              .from('users')
+              .select('id, full_name, phone')
+              .eq('phone', phone)
+              .maybeSingle();
+        }
         if (existing != null) {
           userId = existing['id'].toString();
+          final savedName = (existing['name'] ?? existing['full_name'])
+              ?.toString()
+              .trim();
+          if (savedName != null && savedName.isNotEmpty) name = savedName;
         } else {
-          final inserted = await client.from('users').insert({
-            'full_name': name,
-            'phone': phone,
-            'password': 'otp_verified',
-            'role': 'rider',
-          }).select('id').single();
+          Map<String, dynamic> inserted;
+          try {
+            inserted = await client
+                .from('users')
+                .insert({'name': name, 'phone': phone})
+                .select('id')
+                .single();
+          } catch (_) {
+            try {
+              inserted = await client
+                  .from('users')
+                  .insert({'full_name': name, 'phone': phone})
+                  .select('id')
+                  .single();
+            } catch (_) {
+              inserted = await client
+                  .from('users')
+                  .insert({
+                    'full_name': name,
+                    'phone': phone,
+                    'password': 'otp_verified',
+                    'role': 'rider',
+                  })
+                  .select('id')
+                  .single();
+            }
+          }
           userId = inserted['id'].toString();
         }
       } catch (_) {
@@ -149,39 +323,10 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                Container(
-                  width: 84,
-                  height: 84,
-                  decoration: BoxDecoration(
-                    color: WassilPalette.lime,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Icon(
-                    Icons.local_taxi_rounded,
-                    size: 48,
-                    color: WassilPalette.navy,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'وصِل | WASSIL',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const Text(
-                  'رحلتك تبدأ بخطوة',
-                  style: TextStyle(color: WassilPalette.lime, fontSize: 15),
-                ),
+                const WassilLogo(width: 270, height: 82),
                 const SizedBox(height: 28),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
+                GlassPanel(
+                  tint: const Color(0xEFFFFFFF),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -267,6 +412,8 @@ class CustomerHome extends StatefulWidget {
 
 class _CustomerHomeState extends State<CustomerHome> {
   int _tabIndex = 0;
+  late String _userName = widget.userName;
+  late String _userPhone = widget.userPhone;
   final List<Map<String, dynamic>> _trips = [];
   final GlobalKey<_RideBookingPageState> _bookingKey =
       GlobalKey<_RideBookingPageState>();
@@ -274,15 +421,91 @@ class _CustomerHomeState extends State<CustomerHome> {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadProfile());
     unawaited(_loadTrips());
   }
 
+  Future<void> _loadProfile() async {
+    if (!_supabaseReady || widget.userId.startsWith('local-')) return;
+    try {
+      Map<String, dynamic>? profile;
+      try {
+        profile = await Supabase.instance.client
+            .from('users')
+            .select('name, phone')
+            .eq('id', widget.userId)
+            .maybeSingle();
+      } catch (_) {
+        profile = await Supabase.instance.client
+            .from('users')
+            .select('full_name, phone')
+            .eq('id', widget.userId)
+            .maybeSingle();
+      }
+      if (!mounted || profile == null) return;
+      setState(() {
+        _userName =
+            (profile['name'] ?? profile['full_name'] ?? _userName).toString();
+        _userPhone = (profile['phone'] ?? _userPhone).toString();
+      });
+    } catch (_) {
+      if (mounted) {
+        _showMessage('تعذر تحديث بيانات الحساب حالياً.');
+      }
+    }
+  }
+
+  Future<bool> _saveProfile(String name, String phone) async {
+    if (!_supabaseReady || widget.userId.startsWith('local-')) {
+      _showMessage('اتصل بالإنترنت حتى تحفظ بيانات حسابك.');
+      return false;
+    }
+    try {
+      try {
+        final updated = await Supabase.instance.client
+            .from('users')
+            .update({'name': name, 'phone': phone})
+            .eq('id', widget.userId)
+            .select('id')
+            .maybeSingle();
+        if (updated == null) throw const FormatException();
+      } catch (_) {
+        final updated = await Supabase.instance.client
+            .from('users')
+            .update({'full_name': name, 'phone': phone})
+            .eq('id', widget.userId)
+            .select('id')
+            .maybeSingle();
+        if (updated == null) throw const FormatException();
+      }
+      if (!mounted) return false;
+      setState(() {
+        _userName = name;
+        _userPhone = phone;
+      });
+      _showMessage('تم حفظ بيانات حسابك.');
+      return true;
+    } catch (_) {
+      _showMessage('تعذر حفظ البيانات. تحقق من رقم الهاتف وحاول مجدداً.');
+      return false;
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _loadTrips() async {
-    if (!_supabaseReady) return;
+    if (!_supabaseReady || widget.userId.startsWith('local-')) return;
     try {
       final result = await Supabase.instance.client
           .from('trips')
-          .select()
+          .select(
+            'id, rider_id, pickup_area, dropoff_area, fare_iqd, service_name, status',
+          )
           .eq('rider_id', widget.userId)
           .limit(30);
       if (!mounted) return;
@@ -348,48 +571,65 @@ class _CustomerHomeState extends State<CustomerHome> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.location_on, color: WassilPalette.lime),
-            SizedBox(width: 6),
-            Text(
-              'وصِل | WASSIL',
-              style: TextStyle(fontWeight: FontWeight.w900),
-            ),
-          ],
-        ),
+        title: const WassilLogo(width: 250, height: 54),
       ),
-      body: IndexedStack(
-        index: _tabIndex,
+      body: Stack(
         children: [
-          RideBookingPage(
-            key: _bookingKey,
-            riderId: widget.userId,
-            onTripCreated: _addTrip,
-            onTripChanged: _updateTrip,
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    Color(0xFFE9F4F2),
+                    WassilPalette.background,
+                    Color(0xFFE8EDF1),
+                  ],
+                ),
+              ),
+            ),
           ),
-          TripsPage(trips: _trips),
-          OffersPage(
-            onUseOffer: (code) {
-              _bookingKey.currentState?.applyCoupon(code);
-              setState(() => _tabIndex = 0);
-            },
-          ),
-          AccountPage(
-            name: widget.userName,
-            phone: widget.userPhone,
-            onSignOut: _signOut,
+          IndexedStack(
+            index: _tabIndex,
+            children: [
+              RideBookingPage(
+                key: _bookingKey,
+                riderId: widget.userId,
+                onTripCreated: _addTrip,
+                onTripChanged: _updateTrip,
+              ),
+              TripsPage(trips: _trips),
+              OffersPage(
+                onUseOffer: (code) {
+                  _bookingKey.currentState?.applyCoupon(code);
+                  setState(() => _tabIndex = 0);
+                },
+              ),
+              AccountPage(
+                name: _userName,
+                phone: _userPhone,
+                onSave: _saveProfile,
+                onSignOut: _signOut,
+              ),
+            ],
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (index) {
-          setState(() => _tabIndex = index);
-          if (index == 1) unawaited(_loadTrips());
-        },
-        destinations: destinations,
+      bottomNavigationBar: ClipRRect(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: NavigationBar(
+            backgroundColor: Colors.white.withOpacity(0.82),
+            elevation: 0,
+            selectedIndex: _tabIndex,
+            onDestinationSelected: (index) {
+              setState(() => _tabIndex = index);
+              if (index == 1) unawaited(_loadTrips());
+            },
+            destinations: destinations,
+          ),
+        ),
       ),
     );
   }
@@ -536,7 +776,10 @@ class _RideBookingPageState extends State<RideBookingPage>
   int _selectedCategory = 0;
   bool _loadingRoute = false;
   bool _submitting = false;
+  bool _tripDetailsExpanded = false;
   Map<String, dynamic>? _activeTrip;
+  StreamSubscription<List<Map<String, dynamic>>>? _tripSubscription;
+  Map<String, String> _driverDetails = {};
 
   @override
   void initState() {
@@ -555,6 +798,7 @@ class _RideBookingPageState extends State<RideBookingPage>
 
   @override
   void dispose() {
+    unawaited(_tripSubscription?.cancel());
     _markerPulse.dispose();
     _mapController.dispose();
     _couponController.dispose();
@@ -648,8 +892,8 @@ class _RideBookingPageState extends State<RideBookingPage>
 
   Future<void> _requestRide() async {
     if (_pickup == null || _destination == null || _submitting) return;
-    if (!_supabaseReady) {
-      _showMessage('يتطلب طلب الرحلة اتصالاً بالإنترنت. حاول مجدداً لاحقاً.');
+    if (!_supabaseReady || widget.riderId.startsWith('local-')) {
+      _showMessage('تعذر الاتصال بحسابك حالياً. حاول تسجيل الدخول مجدداً.');
       return;
     }
     final category = _rideCategories[_selectedCategory];
@@ -658,8 +902,8 @@ class _RideBookingPageState extends State<RideBookingPage>
       'pickup_area': _pickupName,
       'dropoff_area': _destinationName,
       'fare_iqd': _priceFor(category),
+      'service_name': category.name,
       'status': 'searching',
-      'service_type': category.name,
       'distance_km': double.parse(_distanceKm.toStringAsFixed(2)),
       'discount_code': _hasValidCoupon ? _coupon : null,
     };
@@ -673,6 +917,7 @@ class _RideBookingPageState extends State<RideBookingPage>
             'pickup_area': trip['pickup_area'],
             'dropoff_area': trip['dropoff_area'],
             'fare_iqd': trip['fare_iqd'],
+            'service_name': trip['service_name'],
             'status': trip['status'],
           })
           .select('id')
@@ -683,12 +928,99 @@ class _RideBookingPageState extends State<RideBookingPage>
       setState(() {
         _activeTrip = trip;
         _stage = 3;
+        _tripDetailsExpanded = false;
         _submitting = false;
       });
+      _listenForTripUpdates(trip['id']);
     } catch (_) {
       if (!mounted) return;
       setState(() => _submitting = false);
       _showMessage('تعذر إرسال الطلب. يرجى المحاولة مرة أخرى.');
+    }
+  }
+
+  void _listenForTripUpdates(dynamic tripId) {
+    if (!_supabaseReady || tripId == null) return;
+    unawaited(_tripSubscription?.cancel());
+    _tripSubscription = Supabase.instance.client
+        .from('trips')
+        .stream(primaryKey: ['id'])
+        .eq('id', tripId)
+        .listen(
+      (rows) {
+        if (!mounted || rows.isEmpty) return;
+        final updatedTrip = Map<String, dynamic>.from(rows.first);
+        final status = updatedTrip['status']?.toString();
+        setState(() {
+          _activeTrip = {...?_activeTrip, ...updatedTrip};
+          if (status == 'accepted') _stage = 4;
+          if (status == 'searching') _stage = 3;
+        });
+        widget.onTripChanged(_activeTrip!);
+        if (status == 'accepted') unawaited(_loadDriverDetails(updatedTrip));
+      },
+      onError: (Object _) {
+        if (mounted) {
+          _showMessage('تعذر تحديث حالة الرحلة. اسحب لتحديث الحالة لاحقاً.');
+        }
+      },
+    );
+  }
+
+  Future<void> _loadDriverDetails(Map<String, dynamic> trip) async {
+    final driverId = trip['driver_id'];
+    if (driverId == null || !_supabaseReady) {
+      final name = trip['driver_name']?.toString();
+      if (name != null && mounted) {
+        setState(() {
+          _driverDetails = {
+            'name': name,
+            'car': trip['car_model']?.toString() ?? '',
+            'plate': trip['plate_number']?.toString() ?? '',
+            'phone': trip['driver_phone']?.toString() ?? '',
+          };
+        });
+      }
+      return;
+    }
+
+    try {
+      final client = Supabase.instance.client;
+      final driver = await client
+          .from('drivers')
+          .select('driver_id, car_model, plate_number')
+          .eq('driver_id', driverId)
+          .maybeSingle();
+      Map<String, dynamic>? user;
+      if (driver != null) {
+        try {
+          user = await client
+              .from('users')
+              .select('name, phone')
+              .eq('id', driverId)
+              .maybeSingle();
+        } catch (_) {
+          user = await client
+              .from('users')
+              .select('full_name, phone')
+              .eq('id', driverId)
+              .maybeSingle();
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _driverDetails = {
+          'name': (user?['name'] ?? user?['full_name'] ?? 'كابتن وصِل')
+              .toString(),
+          'car': driver?['car_model']?.toString() ?? '',
+          'plate': driver?['plate_number']?.toString() ?? '',
+          'phone': (user?['phone'] ?? '').toString(),
+        };
+      });
+    } catch (_) {
+      if (mounted) {
+        _showMessage('تم قبول الرحلة، وتفاصيل الكابتن ستظهر قريباً.');
+      }
     }
   }
 
@@ -706,6 +1038,8 @@ class _RideBookingPageState extends State<RideBookingPage>
       }
     }
     if (!mounted) return;
+    await _tripSubscription?.cancel();
+    _tripSubscription = null;
     final cancelledTrip = {...?trip, 'status': 'cancelled'};
     if (trip != null) widget.onTripChanged(cancelledTrip);
     setState(() {
@@ -714,6 +1048,7 @@ class _RideBookingPageState extends State<RideBookingPage>
       _pickup = null;
       _destination = null;
       _routePoints = [];
+      _driverDetails = {};
       _couponController.clear();
     });
     _showMessage('تم إلغاء طلب الرحلة.');
@@ -919,13 +1254,16 @@ class _RideBookingPageState extends State<RideBookingPage>
           children: [
             Row(
               children: [
-                const Icon(Icons.search_rounded, color: WassilPalette.teal),
+                Icon(
+                  _stage == 4 ? Icons.local_taxi_rounded : Icons.search_rounded,
+                  color: WassilPalette.teal,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _stage == 3
                         ? 'بانتظار موافقة الكابتن القريب...'
-                        : 'نتابع طلبك ونبحث عن كابتن قريب',
+                        : 'الكابتن بالطريق إليك',
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       color: WassilPalette.navy,
@@ -936,6 +1274,11 @@ class _RideBookingPageState extends State<RideBookingPage>
             ),
             const SizedBox(height: 8),
             Text('من $_pickupName إلى $_destinationName'),
+            if (_tripDetailsExpanded) ...[
+              const SizedBox(height: 6),
+              Text('الخدمة: ${_activeTrip?['service_name'] ?? 'وصِل'}'),
+              Text('رقم الطلب: ${_activeTrip?['id'] ?? '—'}'),
+            ],
             const SizedBox(height: 4),
             Text(
               '${_distanceKm.toStringAsFixed(1)} كم • ${_activeTrip?['fare_iqd'] ?? 0} د.ع',
@@ -944,6 +1287,47 @@ class _RideBookingPageState extends State<RideBookingPage>
                 fontWeight: FontWeight.bold,
               ),
             ),
+            if (_stage == 4) ...[
+              const SizedBox(height: 8),
+              GlassPanel(
+                padding: const EdgeInsets.all(12),
+                borderRadius: BorderRadius.circular(16),
+                tint: Colors.white.withOpacity(0.76),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      backgroundColor: WassilPalette.navy,
+                      child: Icon(Icons.person, color: WassilPalette.lime),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _driverDetails['name'] ?? 'تم قبول طلبك',
+                            style: const TextStyle(
+                              color: WassilPalette.navy,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if ((_driverDetails['car'] ?? '').isNotEmpty)
+                            Text(_driverDetails['car']!),
+                          if ((_driverDetails['plate'] ?? '').isNotEmpty)
+                            Text('رقم اللوحة: ${_driverDetails['plate']}'),
+                        ],
+                      ),
+                    ),
+                    if ((_driverDetails['phone'] ?? '').isNotEmpty)
+                      Text(
+                        _driverDetails['phone']!,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (_stage == 3)
               OutlinedButton(
@@ -952,18 +1336,19 @@ class _RideBookingPageState extends State<RideBookingPage>
               ),
             if (_stage == 3)
               FilledButton(
-                onPressed: () => setState(() => _stage = 4),
+                onPressed: () => setState(
+                  () => _tripDetailsExpanded = !_tripDetailsExpanded,
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: WassilPalette.navy,
                   foregroundColor: WassilPalette.lime,
                 ),
-                child: const Text('متابعة الرحلة'),
+                child: Text(
+                  _tripDetailsExpanded
+                      ? 'العودة إلى حالة الانتظار'
+                      : 'متابعة تفاصيل الرحلة',
+                ),
               )
-            else
-              OutlinedButton(
-                onPressed: () => setState(() => _stage = 3),
-                child: const Text('العودة إلى حالة الطلب'),
-              ),
           ],
         ),
       );
@@ -1090,16 +1475,26 @@ class _RideBookingPageState extends State<RideBookingPage>
   }
 
   Widget _panel(double maxHeight, {required Widget child}) {
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-      decoration: const BoxDecoration(
-        color: WassilPalette.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 12)],
+    const radius = BorderRadius.vertical(top: Radius.circular(22));
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          decoration: BoxDecoration(
+            color: WassilPalette.background.withOpacity(0.82),
+            borderRadius: radius,
+            border: Border.all(color: Colors.white.withOpacity(0.65)),
+            boxShadow: const [
+              BoxShadow(color: Colors.black26, blurRadius: 12),
+            ],
+          ),
+          child: SingleChildScrollView(child: child),
+        ),
       ),
-      child: SingleChildScrollView(child: child),
     );
   }
 
@@ -1299,17 +1694,58 @@ class _OfferCard extends StatelessWidget {
   }
 }
 
-class AccountPage extends StatelessWidget {
+class AccountPage extends StatefulWidget {
   final String name;
   final String phone;
+  final Future<bool> Function(String name, String phone) onSave;
   final VoidCallback onSignOut;
 
   const AccountPage({
     super.key,
     required this.name,
     required this.phone,
+    required this.onSave,
     required this.onSignOut,
   });
+
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  late final TextEditingController _nameController =
+      TextEditingController(text: widget.name);
+  late final TextEditingController _phoneController =
+      TextEditingController(text: widget.phone);
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant AccountPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.name != widget.name) _nameController.text = widget.name;
+    if (oldWidget.phone != widget.phone) _phoneController.text = widget.phone;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    final phone = _phoneController.text.trim();
+    if (name.isEmpty || phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل الاسم ورقم الهاتف أولاً.')),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    await widget.onSave(name, phone);
+    if (mounted) setState(() => _saving = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1317,27 +1753,79 @@ class AccountPage extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         const SizedBox(height: 12),
-        const CircleAvatar(
-          radius: 42,
-          backgroundColor: WassilPalette.navy,
-          child: Icon(Icons.person, color: WassilPalette.lime, size: 44),
-        ),
-        const SizedBox(height: 12),
-        Center(
-          child: Text(
-            name,
-            style: const TextStyle(
-              color: WassilPalette.navy,
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-            ),
+        GlassPanel(
+          tint: Colors.white.withOpacity(0.78),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Center(
+                child: CircleAvatar(
+                  radius: 42,
+                  backgroundColor: WassilPalette.navy,
+                  child: Icon(
+                    Icons.person,
+                    color: WassilPalette.lime,
+                    size: 44,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  widget.name,
+                  style: const TextStyle(
+                    color: WassilPalette.navy,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                controller: _nameController,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'اسم الزبون',
+                  prefixIcon: Icon(Icons.person_outline),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(
+                  labelText: 'رقم الهاتف',
+                  prefixIcon: Icon(Icons.phone_android),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ بياناتي'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: WassilPalette.navy,
+                  foregroundColor: WassilPalette.lime,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ],
           ),
         ),
-        Center(child: Text(phone, textDirection: TextDirection.ltr)),
-        const SizedBox(height: 24),
-        Card(
-          color: Colors.white,
+        const SizedBox(height: 16),
+        GlassPanel(
+          tint: Colors.white.withOpacity(0.78),
           child: const ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.support_agent, color: WassilPalette.teal),
             title: Text('الدعم والمساعدة'),
             subtitle: Text('نحن هنا لمساعدتك في رحلتك'),
@@ -1345,7 +1833,7 @@ class AccountPage extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: onSignOut,
+          onPressed: widget.onSignOut,
           icon: const Icon(Icons.logout),
           label: const Text('تسجيل الخروج'),
         ),
