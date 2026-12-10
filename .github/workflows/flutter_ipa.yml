@@ -15,12 +15,18 @@ jobs:
       - run: flutter pub get
       - name: Configure Unsigned iOS Build
         run: flutter build ios --config-only --release --no-codesign
-      - run: flutter build ios --release --no-codesign
+      - name: Install iOS Pods
+        run: pod install --project-directory=ios
+      - name: Build Unsigned iOS App
+        env:
+          CODE_SIGNING_ALLOWED: 'NO'
+          CODE_SIGNING_REQUIRED: 'NO'
+        run: flutter build ios --release --no-codesign
       - name: Package IPA
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r Wassil.ipa Payload
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload Wassil.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Wassil-Flutter-IPA
