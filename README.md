@@ -1,17 +1,17 @@
-# wassil_app
+# وصِل | WASSIL
 
-A new Flutter project.
+تطبيق Flutter للزبائن في الناصرية: اختيار موقع الانطلاق والوجهة على خريطة
+OpenStreetMap، حساب المسار والمسافة عبر OSRM، مقارنة فئات السيارات وتطبيق
+أكواد الخصم، ثم إرسال الطلبات وسجل الرحلات إلى Supabase.
 
-## Getting Started
+## التشغيل والاختبار
 
-This project is a starting point for a Flutter application.
+```sh
+flutter pub get
+flutter test
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+الخريطة والمسارات وطلبات الرحلات تحتاج اتصالاً بالإنترنت. يُبنى ملف iOS غير
+الموقّع `Wassil.ipa` تلقائياً عبر GitHub Actions عند الدفع إلى فرع `main` أو
+بتشغيل سير العمل يدوياً.
