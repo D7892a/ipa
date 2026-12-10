@@ -15,8 +15,6 @@ jobs:
       - run: flutter pub get
       - name: Configure Unsigned iOS Build
         run: flutter build ios --config-only --release --no-codesign
-      - name: Install iOS Pods
-        run: pod install --project-directory=ios
       - name: Build Unsigned iOS App
         run: flutter build ios --release --no-codesign
       - name: Package IPA
