@@ -18,9 +18,6 @@ jobs:
       - name: Install iOS Pods
         run: pod install --project-directory=ios
       - name: Build Unsigned iOS App
-        env:
-          CODE_SIGNING_ALLOWED: 'NO'
-          CODE_SIGNING_REQUIRED: 'NO'
         run: flutter build ios --release --no-codesign
       - name: Package IPA
         run: |
