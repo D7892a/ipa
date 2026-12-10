@@ -301,7 +301,7 @@ class _MainHomeShellState extends State<MainHomeShell> {
   late int _tabIndex;
   DateTime _subExpiresAt = DateTime.now().add(const Duration(days: 26));
   int _captainEarnings = 24000;
-  final List> _localTrips = [];
+  final List<Map<String, dynamic>> _localTrips = [];
 
   @override
   void initState() {
@@ -506,8 +506,8 @@ class _MainHomeShellState extends State<MainHomeShell> {
 // ============================================================================
 class RiderDashboard extends StatefulWidget {
   final String riderId;
-  final List> localTrips;
-  final ValueChanged> onTripCreated;
+  final List<Map<String, dynamic>> localTrips;
+  final ValueChanged<Map<String, dynamic>> onTripCreated;
   final ValueChanged<int> onTripFinished;
 
   const RiderDashboard({
@@ -831,7 +831,7 @@ class CaptainDashboard extends StatefulWidget {
   final bool isSubActive;
   final int daysLeft;
   final int totalEarnings;
-  final List> localTrips;
+  final List<Map<String, dynamic>> localTrips;
   final void Function(int index, int fare) onAcceptTrip;
   final VoidCallback onRequestRenew;
 
