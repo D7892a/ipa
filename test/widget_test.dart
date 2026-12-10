@@ -12,7 +12,7 @@ void main() {
   testWidgets('login is branded for customers only', (tester) async {
     await tester.pumpWidget(const WassilApp());
 
-    expect(find.text('وصِل | WASSIL'), findsOneWidget);
+    expect(find.byType(WassilLogo), findsOneWidget);
     expect(find.text('ابدأ طلب رحلتك'), findsOneWidget);
     expect(find.text('كابتن'), findsNothing);
     expect(find.text('لوحة الإدارة'), findsNothing);
