@@ -1,29 +1,36 @@
 import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// ضع رابط ومفتاح مشروعك من Supabase هنا
 const String supabaseUrl = 'https://uaaxwivqzafevvqowdrx.supabase.co';
 const String supabaseAnonKey = 'sb_publishable_PJ9gxCPkXIfbpkYphPh-Wg_MYGyL59Z';
 
-bool get isSupabaseConfigured =>
-    supabaseUrl.startsWith('https://') && supabaseAnonKey.length > 20;
+bool _supabaseReady = false;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (isSupabaseConfigured) {
+  try {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+    _supabaseReady = true;
+  } catch (_) {
+    _supabaseReady = false;
   }
   runApp(const WassilApp());
 }
 
 class WassilPalette {
-  static const Color navy = Color(0xFF22313F);
-  static const Color lime = Color(0xFFD9E838);
-  static const Color teal = Color(0xFF1DB5B0);
-  static const Color bg = Color(0xFFF4F5F0);
-  static const Color card = Colors.white;
+  static const navy = Color(0xFF22313F);
+  static const lime = Color(0xFFD9E838);
+  static const teal = Color(0xFF1DB5B0);
+  static const background = Color(0xFFF4F5F0);
 }
+
+const LatLng _nasiriyahCenter = LatLng(31.0530, 46.2570);
 
 class WassilApp extends StatelessWidget {
   const WassilApp({super.key});
@@ -35,7 +42,7 @@ class WassilApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: WassilPalette.bg,
+        scaffoldBackgroundColor: WassilPalette.background,
         colorScheme: ColorScheme.fromSeed(
           seedColor: WassilPalette.navy,
           primary: WassilPalette.navy,
@@ -51,46 +58,49 @@ class WassilApp extends StatelessWidget {
       ),
       home: const Directionality(
         textDirection: TextDirection.rtl,
-        child: AuthGateScreen(),
+        child: CustomerLoginScreen(),
       ),
     );
   }
 }
 
-// ============================================================================
-// 1. شاشة تسجيل الدخول واختيار الحساب (زبون أو كابتن)
-// ============================================================================
-class AuthGateScreen extends StatefulWidget {
-  const AuthGateScreen({super.key});
+class CustomerLoginScreen extends StatefulWidget {
+  const CustomerLoginScreen({super.key});
 
   @override
-  State<AuthGateScreen> createState() => _AuthGateScreenState();
+  State<CustomerLoginScreen> createState() => _CustomerLoginScreenState();
 }
 
-class _AuthGateScreenState extends State<AuthGateScreen> {
-  final _nameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
-  final _carModelCtrl = TextEditingController(text: 'تويوتا كورولا - أبيض');
-  final _plateCtrl = TextEditingController(text: 'ذي قار 58412');
-  String _selectedRole = 'rider';
+class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   bool _loading = false;
 
-  Future<void> _enterApp() async {
-    final name = _nameCtrl.text.trim().isEmpty ? 'مستخدم وصِل' : _nameCtrl.text.trim();
-    final phone = _phoneCtrl.text.trim().isEmpty ? '07800000000' : _phoneCtrl.text.trim();
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
 
+  Future<void> _continue() async {
+    final name = _nameController.text.trim().isEmpty
+        ? 'زبون وصِل'
+        : _nameController.text.trim();
+    final phone = _phoneController.text.trim().isEmpty
+        ? '07800000000'
+        : _phoneController.text.trim();
     setState(() => _loading = true);
-    String userId = 'local-${DateTime.now().millisecondsSinceEpoch}';
+    var userId = 'local-${DateTime.now().millisecondsSinceEpoch}';
 
-    if (isSupabaseConfigured) {
+    if (_supabaseReady) {
       try {
         final client = Supabase.instance.client;
         final existing = await client
             .from('users')
-            .select()
+            .select('id')
             .eq('phone', phone)
             .maybeSingle();
-
         if (existing != null) {
           userId = existing['id'].toString();
         } else {
@@ -98,26 +108,16 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
             'full_name': name,
             'phone': phone,
             'password': 'otp_verified',
-            'role': _selectedRole,
-          }).select().single();
+            'role': 'rider',
+          }).select('id').single();
           userId = inserted['id'].toString();
-
-          if (_selectedRole == 'driver') {
-            await client.from('drivers').insert({
-              'driver_id': userId,
-              'car_model': _carModelCtrl.text.trim(),
-              'plate_number': _plateCtrl.text.trim(),
-              'is_online': false,
-              'subscription_expires_at':
-                  DateTime.now().add(const Duration(days: 14)).toIso8601String(),
-              'total_earnings_iqd': 0,
-            });
-          }
         }
-      } catch (e) {
+      } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تم الدخول بالوضع المحلي: $e')),
+            const SnackBar(
+              content: Text('تعذر الاتصال بالحساب. ستتم المتابعة كضيف.'),
+            ),
           );
         }
       }
@@ -125,19 +125,14 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
 
     if (!mounted) return;
     setState(() => _loading = false);
-
-    Navigator.pushReplacement(
-      context,
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
-          child: MainHomeShell(
+          child: CustomerHome(
             userId: userId,
             userName: name,
             userPhone: phone,
-            initialRole: _selectedRole,
-            carModel: _carModelCtrl.text.trim(),
-            plateNumber: _plateCtrl.text.trim(),
           ),
         ),
       ),
@@ -161,20 +156,24 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
                     color: WassilPalette.lime,
                     borderRadius: BorderRadius.circular(24),
                   ),
-                  child: const Icon(Icons.local_taxi_rounded,
-                      size: 48, color: WassilPalette.navy),
+                  child: const Icon(
+                    Icons.local_taxi_rounded,
+                    size: 48,
+                    color: WassilPalette.navy,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 const Text(
                   'وصِل | WASSIL',
                   style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white),
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
                 const Text(
-                  'تكسي وتوصيل موظفين • اشتراك شهري 0% عمولة',
-                  style: TextStyle(color: WassilPalette.lime, fontSize: 13),
+                  'رحلتك تبدأ بخطوة',
+                  style: TextStyle(color: WassilPalette.lime, fontSize: 15),
                 ),
                 const SizedBox(height: 28),
                 Container(
@@ -186,79 +185,57 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                              value: 'rider',
-                              label: Text('زبون'),
-                              icon: Icon(Icons.person)),
-                          ButtonSegment(
-                              value: 'driver',
-                              label: Text('كابتن (0% عمولة)'),
-                              icon: Icon(Icons.directions_car)),
-                        ],
-                        selected: {_selectedRole},
-                        onSelectionChanged: (set) =>
-                            setState(() => _selectedRole = set.first),
+                      const Text(
+                        'أهلاً بك في وصِل',
+                        style: TextStyle(
+                          color: WassilPalette.navy,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       TextField(
-                        controller: _nameCtrl,
+                        controller: _nameController,
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
-                          labelText: 'الاسم الكامل',
-                          prefixIcon: Icon(Icons.badge_outlined),
+                          labelText: 'الاسم',
+                          prefixIcon: Icon(Icons.person_outline),
                           border: OutlineInputBorder(),
                         ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
-                        controller: _phoneCtrl,
+                        controller: _phoneController,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(
-                          labelText: 'رقم الهاتف (078xxxxxxxx)',
+                          labelText: 'رقم الهاتف',
                           prefixIcon: Icon(Icons.phone_android),
                           border: OutlineInputBorder(),
                         ),
                       ),
-                      if (_selectedRole == 'driver') ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _carModelCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'نوع ولون السيارة',
-                            prefixIcon: Icon(Icons.directions_car_filled),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _plateCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'رقم اللوحة',
-                            prefixIcon: Icon(Icons.pin_outlined),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 20),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
+                      FilledButton(
+                        style: FilledButton.styleFrom(
                           backgroundColor: WassilPalette.lime,
                           foregroundColor: WassilPalette.navy,
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
                         ),
-                        onPressed: _loading ? null : _enterApp,
+                        onPressed: _loading ? null : _continue,
                         child: _loading
                             ? const SizedBox(
-                                height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
-                            : const Text('دخول إلى التطبيق',
+                            : const Text(
+                                'ابدأ طلب رحلتك',
                                 style: TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.bold)),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -272,773 +249,1107 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
   }
 }
 
-// ============================================================================
-// 2. الهيكل الرئيسي والتبديل بين واجهة الزبون والكابتن ولوحة الإدارة
-// ============================================================================
-class MainHomeShell extends StatefulWidget {
+class CustomerHome extends StatefulWidget {
   final String userId;
   final String userName;
   final String userPhone;
-  final String initialRole;
-  final String carModel;
-  final String plateNumber;
 
-  const MainHomeShell({
+  const CustomerHome({
     super.key,
     required this.userId,
     required this.userName,
     required this.userPhone,
-    required this.initialRole,
-    required this.carModel,
-    required this.plateNumber,
   });
 
   @override
-  State<MainHomeShell> createState() => _MainHomeShellState();
+  State<CustomerHome> createState() => _CustomerHomeState();
 }
 
-class _MainHomeShellState extends State<MainHomeShell> {
-  late int _tabIndex;
-  DateTime _subExpiresAt = DateTime.now().add(const Duration(days: 26));
-  int _captainEarnings = 24000;
-  final List<Map<String, dynamic>> _localTrips = [];
+class _CustomerHomeState extends State<CustomerHome> {
+  int _tabIndex = 0;
+  final List<Map<String, dynamic>> _trips = [];
+  final GlobalKey<_RideBookingPageState> _bookingKey =
+      GlobalKey<_RideBookingPageState>();
 
   @override
   void initState() {
     super.initState();
-    _tabIndex = widget.initialRole == 'driver' ? 1 : 0;
+    unawaited(_loadTrips());
   }
 
-  bool get _isSubActive => _subExpiresAt.isAfter(DateTime.now());
-  int get _daysRemaining =>
-      _isSubActive ? _subExpiresAt.difference(DateTime.now()).inDays : 0;
-
-  Future<void> _renewSubscription(int days) async {
-    final newExpiry = days > 0
-        ? DateTime.now().add(Duration(days: days))
-        : DateTime.now().subtract(const Duration(minutes: 5));
-
-    setState(() => _subExpiresAt = newExpiry);
-
-    if (isSupabaseConfigured) {
-      await Supabase.instance.client.from('drivers').update({
-        'subscription_expires_at': newExpiry.toIso8601String(),
-        'is_online': days > 0,
-      }).eq('driver_id', widget.userId);
+  Future<void> _loadTrips() async {
+    if (!_supabaseReady) return;
+    try {
+      final result = await Supabase.instance.client
+          .from('trips')
+          .select()
+          .eq('rider_id', widget.userId)
+          .limit(30);
+      if (!mounted) return;
+      setState(() {
+        _trips
+          ..clear()
+          ..addAll(result.map((trip) => Map<String, dynamic>.from(trip)));
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تحميل سجل الرحلات حالياً.')),
+        );
+      }
     }
   }
 
-  void _openAdminPin() {
-    final pinCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('لوحة الإدارة السرية'),
-          content: TextField(
-            controller: pinCtrl,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'أدخل رمز الإدارة (2027)',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: WassilPalette.navy,
-                foregroundColor: WassilPalette.lime,
-              ),
-              onPressed: () {
-                if (pinCtrl.text.trim() == '2027') {
-                  Navigator.pop(ctx);
-                  _showAdminSheet();
-                }
-              },
-              child: const Text('دخول'),
+  void _addTrip(Map<String, dynamic> trip) {
+    setState(() => _trips.insert(0, trip));
+  }
+
+  void _updateTrip(Map<String, dynamic> trip) {
+    final index = _trips.indexWhere((item) => item['id'] == trip['id']);
+    if (index >= 0) setState(() => _trips[index] = trip);
+  }
+
+  void _signOut() {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => const Directionality(
+          textDirection: TextDirection.rtl,
+          child: CustomerLoginScreen(),
+        ),
+      ),
+      (_) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const destinations = [
+      NavigationDestination(
+        icon: Icon(Icons.local_taxi_outlined),
+        selectedIcon: Icon(Icons.local_taxi),
+        label: 'اطلب رحلة',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.receipt_long_outlined),
+        selectedIcon: Icon(Icons.receipt_long),
+        label: 'رحلاتي',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.local_offer_outlined),
+        selectedIcon: Icon(Icons.local_offer),
+        label: 'العروض',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.account_circle_outlined),
+        selectedIcon: Icon(Icons.account_circle),
+        label: 'حسابي',
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.location_on, color: WassilPalette.lime),
+            SizedBox(width: 6),
+            Text(
+              'وصِل | WASSIL',
+              style: TextStyle(fontWeight: FontWeight.w900),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  void _showAdminSheet() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'إدارة اشتراكات الكباتن (صفر عمولة)',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'الكابتن: ${widget.userName} • الحالة: ${_isSubActive ? "فعّال ($_daysRemaining يوم)" : "منتهي"}',
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: WassilPalette.teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: () {
-                  _renewSubscription(30);
-                  Navigator.pop(ctx);
-                },
-                icon: const Icon(Icons.verified),
-                label: const Text('تفعيل باقة شهرية (30 يوم - 35,000 د.ع)'),
-              ),
-              const SizedBox(height: 8),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: WassilPalette.navy,
-                  foregroundColor: WassilPalette.lime,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: () {
-                  _renewSubscription(7);
-                  Navigator.pop(ctx);
-                },
-                icon: const Icon(Icons.date_range),
-                label: const Text('تفعيل باقة أسبوعية (7 أيام - 10,000 د.ع)'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                onPressed: () {
-                  _renewSubscription(0);
-                  Navigator.pop(ctx);
-                },
-                icon: const Icon(Icons.block),
-                label: const Text('إنهاء الاشتراك حالياً'),
-              ),
-            ],
+      body: IndexedStack(
+        index: _tabIndex,
+        children: [
+          RideBookingPage(
+            key: _bookingKey,
+            riderId: widget.userId,
+            onTripCreated: _addTrip,
+            onTripChanged: _updateTrip,
           ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: GestureDetector(
-          onLongPress: _openAdminPin,
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.location_on, color: WassilPalette.lime),
-              SizedBox(width: 6),
-              Text('وصِل | WASSIL', style: TextStyle(fontWeight: FontWeight.w900)),
-            ],
+          TripsPage(trips: _trips),
+          OffersPage(
+            onUseOffer: (code) {
+              _bookingKey.currentState?.applyCoupon(code);
+              setState(() => _tabIndex = 0);
+            },
           ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'إدارة الاشتراكات',
-            icon: const Icon(Icons.admin_panel_settings, color: WassilPalette.lime),
-            onPressed: _openAdminPin,
+          AccountPage(
+            name: widget.userName,
+            phone: widget.userPhone,
+            onSignOut: _signOut,
           ),
         ],
       ),
-      body: _tabIndex == 0
-          ? RiderDashboard(
-              riderId: widget.userId,
-              localTrips: _localTrips,
-              onTripCreated: (trip) => setState(() => _localTrips.insert(0, trip)),
-              onTripFinished: (fare) =>
-                  setState(() => _captainEarnings += fare),
-            )
-          : CaptainDashboard(
-              driverId: widget.userId,
-              driverName: widget.userName,
-              carInfo: '${widget.carModel} • ${widget.plateNumber}',
-              isSubActive: _isSubActive,
-              daysLeft: _daysRemaining,
-              totalEarnings: _captainEarnings,
-              localTrips: _localTrips,
-              onAcceptTrip: (index, fare) {
-                setState(() {
-                  _localTrips[index]['status'] = 'completed';
-                  _captainEarnings += fare;
-                });
-              },
-              onRequestRenew: _showAdminSheet,
-            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.local_taxi_outlined),
-              selectedIcon: Icon(Icons.local_taxi),
-              label: 'الزبون'),
-          NavigationDestination(
-              icon: Icon(Icons.verified_user_outlined),
-              selectedIcon: Icon(Icons.verified_user),
-              label: 'الكابتن (0% عمولة)'),
-        ],
+        onDestinationSelected: (index) {
+          setState(() => _tabIndex = index);
+          if (index == 1) unawaited(_loadTrips());
+        },
+        destinations: destinations,
       ),
     );
   }
 }
 
-// ============================================================================
-// 3. واجهة الزبون: الخريطة التفاعلية، اختيار الخدمة، وتتبع الرحلة
-// ============================================================================
-class RiderDashboard extends StatefulWidget {
-  final String riderId;
-  final List<Map<String, dynamic>> localTrips;
-  final ValueChanged<Map<String, dynamic>> onTripCreated;
-  final ValueChanged<int> onTripFinished;
+class FavoritePlace {
+  final String name;
+  final LatLng point;
+  const FavoritePlace(this.name, this.point);
+}
 
-  const RiderDashboard({
+const List<FavoritePlace> _favoritePlaces = [
+  FavoritePlace('البيت المنصورية', LatLng(31.0328, 46.2380)),
+  FavoritePlace('كلية مزايا الجامعة', LatLng(31.0633, 46.2573)),
+  FavoritePlace('شارع الحبوبي', LatLng(31.0541, 46.2586)),
+  FavoritePlace('سوق الثورة', LatLng(31.0438, 46.2521)),
+  FavoritePlace('صوب الشامية', LatLng(31.0608, 46.2428)),
+];
+
+class RideCategory {
+  final String name;
+  final String description;
+  final IconData icon;
+  final int startFare;
+  final int farePerKm;
+
+  const RideCategory({
+    required this.name,
+    required this.description,
+    required this.icon,
+    required this.startFare,
+    required this.farePerKm,
+  });
+
+  int fareForDistance(double km) => startFare + (farePerKm * km).round();
+}
+
+const List<RideCategory> _rideCategories = [
+  RideCategory(
+    name: 'وصِل اقتصادي',
+    description: 'مشوارك اليومي بسعر مناسب',
+    icon: Icons.directions_car_outlined,
+    startFare: 1500,
+    farePerKm: 500,
+  ),
+  RideCategory(
+    name: 'وصِل مريح',
+    description: 'مساحة أوسع وراحة أكثر',
+    icon: Icons.airline_seat_recline_extra,
+    startFare: 2200,
+    farePerKm: 650,
+  ),
+  RideCategory(
+    name: 'توصيل دوام وطلاب',
+    description: 'للمشاوير اليومية والالتزام بالمواعيد',
+    icon: Icons.school_outlined,
+    startFare: 1800,
+    farePerKm: 450,
+  ),
+  RideCategory(
+    name: 'وصِل VIP',
+    description: 'تجربة مميزة وسيارة حديثة',
+    icon: Icons.stars_rounded,
+    startFare: 3500,
+    farePerKm: 900,
+  ),
+];
+
+int fareAfterDiscount(int fare, String code) {
+  switch (code.trim().toUpperCase()) {
+    case 'WASSIL30':
+      return (fare * 0.7).round();
+    case 'WASSIL1000':
+      return (fare - 1000).clamp(0, fare).toInt();
+    default:
+      return fare;
+  }
+}
+
+class RoadRoute {
+  final List<LatLng> points;
+  final double distanceKm;
+
+  const RoadRoute({required this.points, required this.distanceKm});
+}
+
+Future<RoadRoute> _getRoadRoute(LatLng from, LatLng to) async {
+  final coordinates =
+      '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
+  final uri = Uri.https(
+    'router.project-osrm.org',
+    '/route/v1/driving/$coordinates',
+    {'overview': 'full', 'geometries': 'geojson', 'steps': 'false'},
+  );
+  final response = await http.get(uri).timeout(const Duration(seconds: 15));
+  if (response.statusCode != 200) throw const FormatException();
+  final json = jsonDecode(response.body) as Map<String, dynamic>;
+  final routes = json['routes'] as List<dynamic>;
+  if (routes.isEmpty) throw const FormatException();
+  final route = routes.first as Map<String, dynamic>;
+  final geometry = route['geometry'] as Map<String, dynamic>;
+  final coordinatesList = geometry['coordinates'] as List<dynamic>;
+  final points = coordinatesList.map((coordinate) {
+    final point = coordinate as List<dynamic>;
+    return LatLng(
+      (point[1] as num).toDouble(),
+      (point[0] as num).toDouble(),
+    );
+  }).toList();
+  return RoadRoute(
+    points: points,
+    distanceKm: (route['distance'] as num).toDouble() / 1000,
+  );
+}
+
+class RideBookingPage extends StatefulWidget {
+  final String riderId;
+  final ValueChanged<Map<String, dynamic>> onTripCreated;
+  final ValueChanged<Map<String, dynamic>> onTripChanged;
+
+  const RideBookingPage({
     super.key,
     required this.riderId,
-    required this.localTrips,
     required this.onTripCreated,
-    required this.onTripFinished,
+    required this.onTripChanged,
   });
 
   @override
-  State<RiderDashboard> createState() => _RiderDashboardState();
+  State<RideBookingPage> createState() => _RideBookingPageState();
 }
 
-class _RiderDashboardState extends State<RiderDashboard> {
-  final List<String> _areas = [
-    'حي الحسين',
-    'شارع الحبوبي',
-    'المنصورية',
-    'صوب الشامية',
-    'حي أور',
-    'كلية مزايا الجامعة',
-    'سوق الثورة',
-  ];
-
-  String _pickup = 'حي الحسين';
-  String _dropoff = 'شارع الحبوبي';
-  String _service = 'تكسي يومي';
-  int _baseFare = 3000;
-  bool _promoActive = true;
-  bool _isTracking = false;
-
-  int get _finalFare => _promoActive ? (_baseFare * 0.7).round() : _baseFare;
-
-  Future<void> _bookTrip() async {
-    final tripData = {
-      'rider_id': widget.riderId,
-      'pickup_area': _pickup,
-      'dropoff_area': _dropoff,
-      'fare_iqd': _finalFare,
-      'status': 'searching',
-    };
-
-    if (isSupabaseConfigured) {
-      await Supabase.instance.client.from('trips').insert(tripData);
-    }
-
-    widget.onTripCreated(tripData);
-    setState(() => _isTracking = true);
-  }
+class _RideBookingPageState extends State<RideBookingPage>
+    with SingleTickerProviderStateMixin {
+  final MapController _mapController = MapController();
+  final TextEditingController _couponController = TextEditingController();
+  late final AnimationController _markerPulse;
+  LatLng? _pickup;
+  LatLng? _destination;
+  String _pickupName = '';
+  String _destinationName = '';
+  List<LatLng> _routePoints = [];
+  double _distanceKm = 0;
+  int _stage = 0;
+  int _selectedCategory = 0;
+  bool _loadingRoute = false;
+  bool _submitting = false;
+  Map<String, dynamic>? _activeTrip;
 
   @override
-  Widget build(BuildContext context) {
-    if (_isTracking) {
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 190,
-              decoration: BoxDecoration(
-                color: WassilPalette.navy,
-                borderRadius: BorderRadius.circular(20),
+  void initState() {
+    super.initState();
+    _markerPulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+      lowerBound: 0.9,
+      upperBound: 1.12,
+    )..repeat(reverse: true);
+  }
+
+  String get _coupon => _couponController.text.trim().toUpperCase();
+  bool get _hasValidCoupon =>
+      _coupon == 'WASSIL30' || _coupon == 'WASSIL1000';
+
+  @override
+  void dispose() {
+    _markerPulse.dispose();
+    _mapController.dispose();
+    _couponController.dispose();
+    super.dispose();
+  }
+
+  void applyCoupon(String code) {
+    _couponController.text = code;
+    setState(() {});
+  }
+
+  void _moveTo(FavoritePlace place) {
+    _mapController.move(place.point, 15);
+  }
+
+  String _pointName(LatLng point) =>
+      '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}';
+
+  void _confirmPickup() {
+    final point = _mapController.camera.center;
+    setState(() {
+      _pickup = point;
+      _pickupName = _pointName(point);
+      _destination = null;
+      _routePoints = [];
+      _stage = 1;
+    });
+  }
+
+  Future<void> _confirmDestination() async {
+    final from = _pickup;
+    if (from == null) return;
+    final to = _mapController.camera.center;
+    if (const Distance().as(LengthUnit.Meter, from, to) < 80) {
+      _showMessage('حرّك الخريطة لمكان أبعد لاختيار وجهتك.');
+      return;
+    }
+    setState(() {
+      _loadingRoute = true;
+      _destination = to;
+      _destinationName = _pointName(to);
+    });
+    try {
+      final route = await _getRoadRoute(from, to);
+      if (!mounted) return;
+      setState(() {
+        _routePoints = route.points;
+        _distanceKm = route.distanceKm;
+        _stage = 2;
+        _loadingRoute = false;
+      });
+      if (route.points.length > 1) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _mapController.fitCamera(
+            CameraFit.bounds(
+              bounds: LatLngBounds.fromPoints(route.points),
+              padding: EdgeInsets.fromLTRB(
+                56,
+                76,
+                56,
+                MediaQuery.sizeOf(context).height * 0.4,
               ),
-              child: CustomPaint(
-                painter: RouteMapPainter(),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: WassilPalette.lime,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Text(
-                          'الكابتن بالطريق إليك • 3 دقائق',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: WassilPalette.navy),
-                        ),
-                      ),
-                      Text(
-                        'من $_pickup ➔ إلى $_dropoff',
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
+            ),
+          );
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _destination = null;
+        _destinationName = '';
+        _loadingRoute = false;
+      });
+      _showMessage('تعذر رسم المسار الآن. تحقق من اتصالك وحاول مجدداً.');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  int _priceFor(RideCategory category) {
+    final undiscounted = category.fareForDistance(_distanceKm);
+    return _hasValidCoupon
+        ? fareAfterDiscount(undiscounted, _coupon)
+        : undiscounted;
+  }
+
+  Future<void> _requestRide() async {
+    if (_pickup == null || _destination == null || _submitting) return;
+    if (!_supabaseReady) {
+      _showMessage('يتطلب طلب الرحلة اتصالاً بالإنترنت. حاول مجدداً لاحقاً.');
+      return;
+    }
+    final category = _rideCategories[_selectedCategory];
+    final trip = <String, dynamic>{
+      'rider_id': widget.riderId,
+      'pickup_area': _pickupName,
+      'dropoff_area': _destinationName,
+      'fare_iqd': _priceFor(category),
+      'status': 'searching',
+      'service_type': category.name,
+      'distance_km': double.parse(_distanceKm.toStringAsFixed(2)),
+      'discount_code': _hasValidCoupon ? _coupon : null,
+    };
+
+    setState(() => _submitting = true);
+    try {
+      final savedTrip = await Supabase.instance.client
+          .from('trips')
+          .insert({
+            'rider_id': trip['rider_id'],
+            'pickup_area': trip['pickup_area'],
+            'dropoff_area': trip['dropoff_area'],
+            'fare_iqd': trip['fare_iqd'],
+            'status': trip['status'],
+          })
+          .select('id')
+          .single();
+      trip['id'] = savedTrip['id'];
+      if (!mounted) return;
+      widget.onTripCreated(trip);
+      setState(() {
+        _activeTrip = trip;
+        _stage = 3;
+        _submitting = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _showMessage('تعذر إرسال الطلب. يرجى المحاولة مرة أخرى.');
+    }
+  }
+
+  Future<void> _cancelRide() async {
+    final trip = _activeTrip;
+    if (trip != null && trip['id'] != null && _supabaseReady) {
+      try {
+        await Supabase.instance.client
+            .from('trips')
+            .update({'status': 'cancelled'})
+            .eq('id', trip['id']);
+      } catch (_) {
+        _showMessage('تعذر إلغاء الطلب حالياً. حاول مرة أخرى.');
+        return;
+      }
+    }
+    if (!mounted) return;
+    final cancelledTrip = {...?trip, 'status': 'cancelled'};
+    if (trip != null) widget.onTripChanged(cancelledTrip);
+    setState(() {
+      _activeTrip = null;
+      _stage = 0;
+      _pickup = null;
+      _destination = null;
+      _routePoints = [];
+      _couponController.clear();
+    });
+    _showMessage('تم إلغاء طلب الرحلة.');
+  }
+
+  Widget _buildMap() {
+    final points = <Marker>[];
+    if (_pickup != null && _stage >= 2) {
+      points.add(
+        Marker(
+          point: _pickup!,
+          width: 38,
+          height: 38,
+          child: const Icon(Icons.trip_origin, color: Colors.blue, size: 32),
+        ),
+      );
+    }
+    if (_destination != null && _stage >= 2) {
+      points.add(
+        Marker(
+          point: _destination!,
+          width: 40,
+          height: 40,
+          child: const Icon(
+            Icons.location_on,
+            color: Colors.deepOrange,
+            size: 38,
+          ),
+        ),
+      );
+    }
+
+    return FlutterMap(
+      mapController: _mapController,
+      options: const MapOptions(
+        initialCenter: _nasiriyahCenter,
+        initialZoom: 14,
+        minZoom: 11,
+        maxZoom: 19,
+      ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.example.wassil_app',
+        ),
+        if (_routePoints.length > 1)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: _routePoints,
+                color: WassilPalette.teal,
+                strokeWidth: 5,
+              ),
+            ],
+          ),
+        if (points.isNotEmpty) MarkerLayer(markers: points),
+      ],
+    );
+  }
+
+  Widget _buildFavorites() {
+    return SizedBox(
+      height: 54,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        scrollDirection: Axis.horizontal,
+        itemCount: _favoritePlaces.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final place = _favoritePlaces[index];
+          return ActionChip(
+            backgroundColor: Colors.white,
+            avatar: const Icon(
+              Icons.place_outlined,
+              size: 18,
+              color: WassilPalette.teal,
+            ),
+            label: Text(place.name),
+            onPressed: () => _moveTo(place),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMapSelectionMarker() {
+    if (_stage > 1) return const SizedBox.shrink();
+    final color = _stage == 0 ? Colors.blue : Colors.deepOrange;
+    final label = _stage == 0 ? 'حدد نقطة الانطلاق' : 'حدد وجهة الوصول';
+    return IgnorePointer(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 42),
+          child: AnimatedBuilder(
+            animation: _markerPulse,
+            builder: (context, child) => Transform.scale(
+              scale: _markerPulse.value,
+              child: child,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black26, blurRadius: 8),
                     ],
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18)),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: WassilPalette.navy,
-                        child: Icon(Icons.person, color: WassilPalette.lime),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: WassilPalette.navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
                       ),
-                      title: Text('الكابتن: محمد جاسم',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('تويوتا كورولا • ذي قار 5832'),
-                      trailing: Text('4.9 ★',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
-                    const Divider(),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('المبلغ الكامل للكابتن (0% استقطاع):'),
-                        Text('$_finalFare د.ع',
-                            style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: WassilPalette.teal)),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
+                Icon(Icons.navigation_rounded, color: color, size: 42),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRequestPanel() {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.52;
+    if (_stage == 0 || _stage == 1) {
+      final selectingPickup = _stage == 0;
+      return _panel(
+        maxHeight,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              selectingPickup
+                  ? 'وين نجيك؟ حرّك الخريطة وحدد موقعك'
+                  : 'وين وجهتك؟ حرّك الخريطة وحدد المكان',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: WassilPalette.navy,
               ),
             ),
-            const Spacer(),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: WassilPalette.teal,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+            if (!selectingPickup) ...[
+              const SizedBox(height: 6),
+              Text(
+                'نقطة الانطلاق: $_pickupName',
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
               ),
-              onPressed: () {
-                widget.onTripFinished(_finalFare);
-                setState(() => _isTracking = false);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                        'اكتملت الرحلة! استلم الكابتن $_finalFare د.ع صافية 100%'),
-                  ),
-                );
-              },
-              child: const Text('إتمام الرحلة والوصول',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _loadingRoute
+                  ? null
+                  : selectingPickup
+                      ? _confirmPickup
+                      : _confirmDestination,
+              icon: _loadingRoute
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      selectingPickup
+                          ? Icons.my_location
+                          : Icons.location_on,
+                    ),
+              label: Text(
+                _loadingRoute
+                    ? 'جارٍ حساب المسار...'
+                    : selectingPickup
+                        ? 'تأكيد نقطة الانطلاق'
+                        : 'تأكيد الوجهة وعرض الأسعار',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: WassilPalette.navy,
+                foregroundColor: WassilPalette.lime,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
             ),
           ],
         ),
       );
     }
+    if (_stage == 3 || _stage == 4) {
+      return _panel(
+        maxHeight,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.search_rounded, color: WassilPalette.teal),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _stage == 3
+                        ? 'بانتظار موافقة الكابتن القريب...'
+                        : 'نتابع طلبك ونبحث عن كابتن قريب',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: WassilPalette.navy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('من $_pickupName إلى $_destinationName'),
+            const SizedBox(height: 4),
+            Text(
+              '${_distanceKm.toStringAsFixed(1)} كم • ${_activeTrip?['fare_iqd'] ?? 0} د.ع',
+              style: const TextStyle(
+                color: WassilPalette.teal,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_stage == 3)
+              OutlinedButton(
+                onPressed: _cancelRide,
+                child: const Text('إلغاء الطلب'),
+              ),
+            if (_stage == 3)
+              FilledButton(
+                onPressed: () => setState(() => _stage = 4),
+                style: FilledButton.styleFrom(
+                  backgroundColor: WassilPalette.navy,
+                  foregroundColor: WassilPalette.lime,
+                ),
+                child: const Text('متابعة الرحلة'),
+              )
+            else
+              OutlinedButton(
+                onPressed: () => setState(() => _stage = 3),
+                child: const Text('العودة إلى حالة الطلب'),
+              ),
+          ],
+        ),
+      );
+    }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return _panel(
+      maxHeight,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
+          Text(
+            'المسافة ${_distanceKm.toStringAsFixed(1)} كم',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
               color: WassilPalette.navy,
-              borderRadius: BorderRadius.circular(20),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _couponController,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'كود الخصم',
+              hintText: 'WASSIL30 أو WASSIL1000',
+              prefixIcon: const Icon(Icons.confirmation_number_outlined),
+              suffixIcon: _hasValidCoupon
+                  ? const Icon(Icons.check_circle, color: WassilPalette.teal)
+                  : null,
+              helperText: _hasValidCoupon
+                  ? _coupon == 'WASSIL30'
+                      ? 'تم تفعيل خصم 30%'
+                      : 'تم تفعيل خصم 1,000 د.ع'
+                  : 'أدخل الكود لتحديث الأسعار فوراً',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _rideCategories.length,
+            itemBuilder: (context, index) {
+              final category = _rideCategories[index];
+              final selected = _selectedCategory == index;
+              final regularFare = category.fareForDistance(_distanceKm);
+              final price = _priceFor(category);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                color: selected ? WassilPalette.navy : Colors.white,
+                child: ListTile(
+                  dense: true,
+                  onTap: () => setState(() => _selectedCategory = index),
+                  leading: Icon(
+                    category.icon,
+                    color: selected ? WassilPalette.lime : WassilPalette.teal,
+                  ),
+                  title: Text(
+                    category.name,
+                    style: TextStyle(
+                      color: selected ? Colors.white : WassilPalette.navy,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    category.description,
+                    style: TextStyle(
+                      color: selected ? Colors.white70 : Colors.black54,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text(
-                        'خصم 30% على مشاوير الدوام',
+                      Text(
+                        '$price د.ع',
                         style: TextStyle(
-                            color: WassilPalette.lime,
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      InkWell(
-                        onTap: () =>
-                            setState(() => _promoActive = !_promoActive),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _promoActive
-                                ? WassilPalette.lime
-                                : Colors.white24,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            _promoActive
-                                ? 'كود WASSIL30 مُفعّل ✓'
-                                : 'اضغط لتفعيل WASSIL30',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: _promoActive
-                                  ? WassilPalette.navy
-                                  : Colors.white,
-                            ),
-                          ),
+                          color: selected
+                              ? WassilPalette.lime
+                              : WassilPalette.navy,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
+                      if (_hasValidCoupon)
+                        Text(
+                          '$regularFare',
+                          style: TextStyle(
+                            color: selected ? Colors.white54 : Colors.black45,
+                            fontSize: 10,
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                const Icon(Icons.local_taxi_rounded,
-                    color: WassilPalette.lime, size: 52),
-              ],
-            ),
+              );
+            },
           ),
-          const SizedBox(height: 16),
-          Card(
-            color: Colors.white,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: _pickup,
-                    decoration: const InputDecoration(
-                      labelText: 'نقطة الانطلاق',
-                      prefixIcon:
-                          Icon(Icons.my_location, color: WassilPalette.teal),
-                      border: OutlineInputBorder(),
-                    ),
-                    items: _areas
-                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                        .toList(),
-                    onChanged: (v) => setState(() => _pickup = v!),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: _dropoff,
-                    decoration: const InputDecoration(
-                      labelText: 'وجهة الوصول',
-                      prefixIcon:
-                          Icon(Icons.location_on, color: Colors.redAccent),
-                      border: OutlineInputBorder(),
-                    ),
-                    items: _areas
-                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                        .toList(),
-                    onChanged: (v) => setState(() => _dropoff = v!),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text('اختر فئة الرحلة:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 8),
-          _buildTierCard('تكسي يومي', 'سعر اقتصادي داخل المدينة', 3000),
-          _buildTierCard('توصيل موظفين وطلاب', 'خطوط صباحية ومسائية', 4000),
-          _buildTierCard('رحلة VIP مكيفة', 'سيارات حديثة ومريحة', 5000),
-          const SizedBox(height: 18),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
+          const SizedBox(height: 4),
+          FilledButton(
+            onPressed: _submitting ? null : _requestRide,
+            style: FilledButton.styleFrom(
               backgroundColor: WassilPalette.lime,
               foregroundColor: WassilPalette.navy,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: _bookTrip,
-            child: Text(
-              'تأكيد طلب وصِل ($_finalFare د.ع)',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-            ),
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(
+                    'اطلب وصِل • ${_priceFor(_rideCategories[_selectedCategory])} د.ع',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTierCard(String title, String subtitle, int price) {
-    final selected = _service == title;
-    return Card(
-      color: selected ? WassilPalette.navy : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        onTap: () => setState(() {
-          _service = title;
-          _baseFare = price;
-        }),
-        title: Text(title,
-            style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: selected ? Colors.white : WassilPalette.navy)),
-        subtitle: Text(subtitle,
-            style: TextStyle(
-                color: selected ? Colors.white70 : Colors.black54)),
-        trailing: Text('$price د.ع',
-            style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-                color: selected ? WassilPalette.lime : WassilPalette.navy)),
+  Widget _panel(double maxHeight, {required Widget child}) {
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+      decoration: const BoxDecoration(
+        color: WassilPalette.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 12)],
       ),
+      child: SingleChildScrollView(child: child),
     );
   }
-}
-
-// ============================================================================
-// 4. واجهة الكابتن: الاشتراك الشهري، صفر عمولة، واستقبال الطلبات الحية
-// ============================================================================
-class CaptainDashboard extends StatefulWidget {
-  final String driverId;
-  final String driverName;
-  final String carInfo;
-  final bool isSubActive;
-  final int daysLeft;
-  final int totalEarnings;
-  final List<Map<String, dynamic>> localTrips;
-  final void Function(int index, int fare) onAcceptTrip;
-  final VoidCallback onRequestRenew;
-
-  const CaptainDashboard({
-    super.key,
-    required this.driverId,
-    required this.driverName,
-    required this.carInfo,
-    required this.isSubActive,
-    required this.daysLeft,
-    required this.totalEarnings,
-    required this.localTrips,
-    required this.onAcceptTrip,
-    required this.onRequestRenew,
-  });
-
-  @override
-  State<CaptainDashboard> createState() => _CaptainDashboardState();
-}
-
-class _CaptainDashboardState extends State<CaptainDashboard> {
-  bool _isOnline = false;
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isSubActive && _isOnline) _isOnline = false;
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: widget.isSubActive
-                  ? WassilPalette.navy
-                  : Colors.red.shade900,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      widget.isSubActive
-                          ? 'اشتراكك الشهري فعّال'
-                          : 'انتهى اشتراكك الشهري!',
-                      style: const TextStyle(
-                          color: WassilPalette.lime,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: WassilPalette.teal,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text('عمولة 0%',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ],
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildMap()),
+        if (_stage < 3)
+          Positioned(top: 0, left: 0, right: 0, child: _buildFavorites()),
+        _buildMapSelectionMarker(),
+        if (_stage == 2 && _routePoints.isNotEmpty)
+          Positioned(
+            top: 12,
+            left: 12,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  widget.isSubActive
-                      ? 'متبقي ${widget.daysLeft} يوم — كل رحلة بـ 2,000 أو 4,000 تاخذها كاملة 100%.'
-                      : 'جدد باقتك الشهرية (35,000 د.ع) لاستقبال الطلبات بدون أي استقطاع.',
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                child: Text(
+                  'المسار • ${_distanceKm.toStringAsFixed(1)} كم',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: _buildRequestPanel(),
+        ),
+        const Positioned(
+          right: 8,
+          bottom: 4,
+          child: Text(
+            '© OpenStreetMap contributors',
+            style: TextStyle(
+              fontSize: 9,
+              color: WassilPalette.navy,
+              backgroundColor: Colors.white70,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class TripsPage extends StatelessWidget {
+  final List<Map<String, dynamic>> trips;
+
+  const TripsPage({super.key, required this.trips});
+
+  @override
+  Widget build(BuildContext context) {
+    if (trips.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.receipt_long_outlined, size: 56, color: WassilPalette.teal),
+            SizedBox(height: 12),
+            Text('ما عندك رحلات لحد الآن'),
+            Text('رحلاتك القادمة راح تظهر هنا'),
+          ],
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: trips.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final trip = trips[index];
+        final status = switch (trip['status']) {
+          'completed' => 'مكتملة',
+          'cancelled' => 'ملغاة',
+          'accepted' => 'وافق الكابتن',
+          _ => 'بانتظار كابتن',
+        };
+        return Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: WassilPalette.navy,
+              child: Icon(Icons.local_taxi, color: WassilPalette.lime),
+            ),
+            title: Text(
+              '${trip['pickup_area'] ?? 'الانطلاق'} ← ${trip['dropoff_area'] ?? 'الوجهة'}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text('$status • ${trip['fare_iqd'] ?? 0} د.ع'),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class OffersPage extends StatelessWidget {
+  final ValueChanged<String> onUseOffer;
+
+  const OffersPage({super.key, required this.onUseOffer});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'عروض وصِل',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+            color: WassilPalette.navy,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _OfferCard(
+          code: 'WASSIL30',
+          title: 'خصم 30%',
+          description: 'وفّر 30% على أجرة رحلتك القادمة.',
+          onTap: () => onUseOffer('WASSIL30'),
+        ),
+        const SizedBox(height: 10),
+        _OfferCard(
+          code: 'WASSIL1000',
+          title: 'خصم 1,000 دينار',
+          description: 'خصم مباشر بقيمة ألف دينار على الرحلة.',
+          onTap: () => onUseOffer('WASSIL1000'),
+        ),
+      ],
+    );
+  }
+}
+
+class _OfferCard extends StatelessWidget {
+  final String code;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  const _OfferCard({
+    required this.code,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: WassilPalette.navy,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: WassilPalette.lime,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(description, style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    code,
+                    style: const TextStyle(
+                      color: WassilPalette.lime,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onTap,
+                  child: const Text('استخدمه في طلب الرحلة'),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: Colors.white,
-            child: SwitchListTile(
-              title: Text(
-                _isOnline ? 'متصل الآن وتستقبل الطلبات' : 'غير متصل',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(widget.carInfo),
-              activeColor: WassilPalette.teal,
-              value: _isOnline,
-              onChanged: (val) async {
-                if (val && !widget.isSubActive) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      backgroundColor: Colors.red,
-                      content: Text('انتهى اشتراكك! يرجى التجديد أولاً'),
-                    ),
-                  );
-                  return;
-                }
-                setState(() => _isOnline = val);
-                if (isSupabaseConfigured) {
-                  await Supabase.instance.client
-                      .from('drivers')
-                      .update({'is_online': val}).eq('driver_id', widget.driverId);
-                }
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            color: Colors.white,
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: WassilPalette.bg,
-                child: Icon(Icons.payments, color: WassilPalette.teal),
-              ),
-              title: const Text('أرباحك النقدية اليوم (صافية 100%)'),
-              subtitle: const Text('لا يوجد أي استقطاع من التطبيق'),
-              trailing: Text(
-                '${widget.totalEarnings} د.ع',
-                style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: WassilPalette.navy),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text('الطلبات المتاحة القريبة:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-          const SizedBox(height: 6),
-          Expanded(
-            child: !_isOnline
-                ? const Center(
-                    child: Text('فعّل زر الاتصال بالأعلى لاستقبال رحلات الزبائن'),
-                  )
-                : widget.localTrips.isEmpty
-                    ? const Center(child: Text('بانتظار طلبات جديدة...'))
-                    : ListView.builder(
-                        itemCount: widget.localTrips.length,
-                        itemBuilder: (ctx, i) {
-                          final trip = widget.localTrips[i];
-                          final fare = trip['fare_iqd'] as int;
-                          final done = trip['status'] == 'completed';
-                          return Card(
-                            color: Colors.white,
-                            child: ListTile(
-                              title: Text(
-                                '${trip['pickup_area']} ➔ ${trip['dropoff_area']}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
-                              ),
-                              subtitle: Text('أجرة صافية للكابتن: $fare د.ع'),
-                              trailing: done
-                                  ? const Chip(label: Text('مكتملة ✓'))
-                                  : ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: WassilPalette.lime,
-                                        foregroundColor: WassilPalette.navy,
-                                      ),
-                                      onPressed: () =>
-                                          widget.onAcceptTrip(i, fare),
-                                      child: const Text('قبول'),
-                                    ),
-                            ),
-                          );
-                        },
-                      ),
-          ),
-          OutlinedButton.icon(
-            onPressed: widget.onRequestRenew,
-            icon: const Icon(Icons.autorenew),
-            label: const Text('إدارة وتجديد الاشتراك الشهري'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class RouteMapPainter extends CustomPainter {
+class AccountPage extends StatelessWidget {
+  final String name;
+  final String phone;
+  final VoidCallback onSignOut;
+
+  const AccountPage({
+    super.key,
+    required this.name,
+    required this.phone,
+    required this.onSignOut,
+  });
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = Colors.white.withOpacity(0.08)
-      ..strokeWidth = 1;
-
-    for (double x = 0; x < size.width; x += 28) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y < size.height; y += 28) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    final routePaint = Paint()
-      ..color = WassilPalette.lime
-      ..strokeWidth = 4
-      ..style = PaintingStyle.stroke;
-
-    final path = Path()
-      ..moveTo(size.width * 0.2, size.height * 0.72)
-      ..quadraticBezierTo(size.width * 0.5, size.height * 0.25,
-          size.width * 0.82, size.height * 0.45);
-    canvas.drawPath(path, routePaint);
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SizedBox(height: 12),
+        const CircleAvatar(
+          radius: 42,
+          backgroundColor: WassilPalette.navy,
+          child: Icon(Icons.person, color: WassilPalette.lime, size: 44),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Text(
+            name,
+            style: const TextStyle(
+              color: WassilPalette.navy,
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+        Center(child: Text(phone, textDirection: TextDirection.ltr)),
+        const SizedBox(height: 24),
+        Card(
+          color: Colors.white,
+          child: const ListTile(
+            leading: Icon(Icons.support_agent, color: WassilPalette.teal),
+            title: Text('الدعم والمساعدة'),
+            subtitle: Text('نحن هنا لمساعدتك في رحلتك'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: onSignOut,
+          icon: const Icon(Icons.logout),
+          label: const Text('تسجيل الخروج'),
+        ),
+      ],
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
