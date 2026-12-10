@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // ضع رابط ومفتاح مشروعك من Supabase هنا
-const String supabaseUrl = 'YOUR_SUPABASE_URL';
-const String supabaseAnonKey = 'YOUR_SUPABASE_ANON_KEY';
+const String supabaseUrl = 'https://uaaxwivqzafevvqowdrx.supabase.co';
+const String supabaseAnonKey = 'sb_publishable_PJ9gxCPkXIfbpkYphPh-Wg_MYGyL59Z';
 
 bool get isSupabaseConfigured =>
     supabaseUrl.startsWith('https://') && supabaseAnonKey.length > 20;
