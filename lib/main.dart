@@ -46,36 +46,6 @@ Future<void> main() async {
   runApp(const WassilApp());
 }
 
-Future<void> _restoreFavorites() async {
-  final prefs = await SharedPreferences.getInstance();
-  final saved = prefs.getString('wassil_favorites');
-  if (saved == null) return;
-  try {
-    final rows = jsonDecode(saved) as List<dynamic>;
-    final places = rows.map((row) {
-      final item = Map<String, dynamic>.from(row as Map);
-      return FavoritePlace(
-        item['name'] as String,
-        LatLng(
-          (item['latitude'] as num).toDouble(),
-          (item['longitude'] as num).toDouble(),
-        ),
-      );
-    });
-    if (mounted) {
-      setState(() {
-        _favorites
-          ..clear()
-          ..addAll(places);
-      });
-    }
-  } on FormatException {
-    // Ignore corrupt optional favorites and keep the built-in locations.
-  } on TypeError {
-    // Ignore corrupt optional favorites and keep the built-in locations.
-  }
-}
-
 class WassilPalette {
   static const Color navy = Color(0xFF22313F);
   static const Color lime = Color(0xFFD9E838);
@@ -131,7 +101,6 @@ class _WassilSplashState extends State<WassilSplash>
   @override
   void initState() {
     super.initState();
-    _restoreFavorites();
     Future<void>.delayed(const Duration(milliseconds: 1500), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(
